@@ -148,6 +148,7 @@ class EmailService:
             "created": "📝 New Task Created",
             "updated": "✏️ Task Updated",
             "deleted": "🗑️ Task Deleted",
+            "priority_escalated": "⏫ Task Priority Escalated",
         }
         label = event_labels.get(event_type, f"Task {event_type.title()}")
         return f"{label}: {task_title}"
@@ -200,6 +201,7 @@ class EmailService:
             "created": "#4CAF50",
             "updated": "#2196F3",
             "deleted": "#F44336",
+            "priority_escalated": "#FF9800",
         }
         color = event_colors.get(event_type, "#9E9E9E")
 
