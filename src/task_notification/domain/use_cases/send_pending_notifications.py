@@ -8,6 +8,8 @@ from task_notification.core.logger import get_logger, log
 from task_notification.infrastructure.email.email_service import EmailService
 from task_notification.infrastructure.postgres.database import Database
 from task_notification.infrastructure.postgres.repository import NotificationRepository
+from task_notification.infrastructure.postgres.telegram_repository import TelegramRepository
+from task_notification.infrastructure.telegram.telegram_service import TelegramNotificationService
 from task_notification.schemas.notification import NotificationSchema, NotificationStatus
 
 logger = get_logger(__name__)
@@ -21,10 +23,14 @@ class SendPendingNotificationsUseCase:
         database: Database,
         repository: NotificationRepository,
         email_service: EmailService,
+        telegram_service: Optional[TelegramNotificationService] = None,
+        telegram_repository: Optional[TelegramRepository] = None,
     ):
         self._database = database
         self._repository = repository
         self._email_service = email_service
+        self._telegram_service = telegram_service
+        self._telegram_repository = telegram_repository
 
     @log(logger)
     async def execute(self) -> dict:
@@ -75,7 +81,7 @@ class SendPendingNotificationsUseCase:
         return {"sent": sent_count, "failed": failed_count}
 
     async def _send_notification(self, notification: NotificationSchema) -> None:
-        """Отправить одно уведомление."""
+        """Отправить одно уведомление через email и Telegram."""
         try:
             message_data = json.loads(notification.message)
         except json.JSONDecodeError:
@@ -88,6 +94,7 @@ class SendPendingNotificationsUseCase:
         task_priority = message_data.get("priority")
         task_id = notification.task_id or 0
 
+        # 1. Отправляем email
         await self._email_service.send_task_notification(
             recipient=notification.recipient,
             task_id=task_id,
@@ -97,4 +104,52 @@ class SendPendingNotificationsUseCase:
             task_status=task_status,
             task_priority=task_priority,
         )
+
+        # 2. Отправляем в Telegram (если доступно)
+        await self._send_telegram(
+            recipient_email=notification.recipient,
+            task_id=task_id,
+            task_title=task_title,
+            task_description=task_description,
+            event_type=event_type,
+            task_status=task_status,
+            task_priority=task_priority,
+        )
+
+    async def _send_telegram(
+        self,
+        recipient_email: str,
+        task_id: int,
+        task_title: str,
+        task_description: str,
+        event_type: str,
+        task_status: str | None = None,
+        task_priority: str | None = None,
+    ) -> None:
+        """Отправить уведомление в Telegram если пользователь зарегистрирован."""
+        if not self._telegram_service or not self._telegram_service.enabled:
+            return
+        if not self._telegram_repository:
+            return
+
+        try:
+            async with self._database.session() as session:
+                user = await self._telegram_repository.get_by_email(session, recipient_email)
+
+            if not user:
+                logger.debug(f"No Telegram registration for {recipient_email}")
+                return
+
+            await self._telegram_service.send_task_notification(
+                telegram_id=user.telegram_id,
+                task_id=task_id,
+                task_title=task_title,
+                task_description=task_description,
+                event_type=event_type,
+                task_status=task_status,
+                task_priority=task_priority,
+            )
+        except Exception as e:
+            # Telegram - не критичный канал, не ломаем основной flow
+            logger.error(f"Telegram notification failed for {recipient_email}: {e}")
 

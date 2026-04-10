@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     REDIS_DB: int = 1  # Отдельная БД для ARQ
     REDIS_PASSWORD: str | None = None
 
+    # Telegram Bot
+    TELEGRAM_BOT_TOKEN: str = ""
+    TELEGRAM_ENABLED: bool = True
+
     # SMTP Settings
     SMTP_HOST: str = "mailhog"
     SMTP_PORT: int = 1025

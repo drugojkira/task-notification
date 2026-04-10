@@ -13,6 +13,8 @@ from task_notification.domain.use_cases.update_notification_status import Update
 from task_notification.infrastructure.email.email_service import EmailService
 from task_notification.infrastructure.postgres.database import Database
 from task_notification.infrastructure.postgres.repository import NotificationRepository
+from task_notification.infrastructure.postgres.telegram_repository import TelegramRepository
+from task_notification.infrastructure.telegram.telegram_service import TelegramNotificationService
 
 
 # Config container для RabbitMQ
@@ -34,6 +36,10 @@ class RepositoryProvider(Provider):
     def get_notification_repository(self) -> NotificationRepository:
         return NotificationRepository()
 
+    @provide
+    def get_telegram_repository(self) -> TelegramRepository:
+        return TelegramRepository()
+
 
 class ServiceProvider(Provider):
     scope = Scope.REQUEST
@@ -41,6 +47,10 @@ class ServiceProvider(Provider):
     @provide
     def get_email_service(self) -> EmailService:
         return EmailService()
+
+    @provide
+    def get_telegram_service(self) -> TelegramNotificationService:
+        return TelegramNotificationService()
 
 
 class UseCaseProvider(Provider):
@@ -84,8 +94,14 @@ class UseCaseProvider(Provider):
         database: Database,
         repository: NotificationRepository,
         email_service: EmailService,
+        telegram_service: TelegramNotificationService,
+        telegram_repository: TelegramRepository,
     ) -> SendPendingNotificationsUseCase:
-        return SendPendingNotificationsUseCase(database, repository, email_service)
+        return SendPendingNotificationsUseCase(
+            database, repository, email_service,
+            telegram_service=telegram_service,
+            telegram_repository=telegram_repository,
+        )
 
 
 class MetricsProvider(Provider):

@@ -28,8 +28,8 @@ class CreateNotificationUseCase:
     async def execute(
         self,
         message: TaskNotificationMessage,
-    ) -> NotificationSchema:
-        """Создать уведомление из события задачи."""
+    ) -> NotificationSchema | list[NotificationSchema]:
+        """Создать уведомления из события задачи (для всех assignees)."""
         event_to_type = {
             "created": NotificationType.TASK_CREATED,
             "updated": NotificationType.TASK_UPDATED,
@@ -39,16 +39,33 @@ class CreateNotificationUseCase:
             "priority_escalated": NotificationType.TASK_PRIORITY_ESCALATED,
         }
 
-        notification = CreateNotification(
-            task_id=message.task_id,
-            recipient=message.assignee or "unknown",
-            notification_type=event_to_type.get(message.event_type, NotificationType.TASK_UPDATED),
-            title=f"Task event: {message.event_type}",
-            message=message.model_dump_json(),
+        notification_type = event_to_type.get(message.event_type, NotificationType.TASK_UPDATED)
+
+        # Собираем уникальных получателей
+        recipients = set(message.assignees) if message.assignees else set()
+        if message.assignee:
+            recipients.add(message.assignee)
+        if not recipients:
+            recipients.add("unknown")
+
+        created_notifications = []
+        for recipient in recipients:
+            notification = CreateNotification(
+                task_id=message.task_id,
+                recipient=recipient,
+                notification_type=notification_type,
+                title=f"Task event: {message.event_type}",
+                message=message.model_dump_json(),
+            )
+
+            async with self._database.session() as session:
+                created = await self._repository.create_notification(session, notification)
+                created_notifications.append(created)
+
+        logger.info(
+            f"Created {len(created_notifications)} notifications "
+            f"for task {message.task_id} ({message.event_type})"
         )
 
-        async with self._database.session() as session:
-            created = await self._repository.create_notification(session, notification)
-
-        return created
+        return created_notifications[0] if len(created_notifications) == 1 else created_notifications
 

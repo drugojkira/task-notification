@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from dishka.integrations.fastapi import setup_dishka as setup_dishka_fastapi
@@ -11,14 +12,48 @@ from task_notification.api.metrics import metrics_router
 from task_notification.api.notifications import notifications_router
 from task_notification.api.rabbit_subscriber import router as rabbit_subscriber
 from task_notification.core.config import settings
+from task_notification.core.logger import get_logger
 from task_notification.core.providers.setup import container
 from task_notification.domain.metrics.registry_metrics import setup_metrics
+from task_notification.infrastructure.postgres.database import Database
+from task_notification.infrastructure.postgres.telegram_repository import TelegramRepository
+from task_notification.infrastructure.telegram.bot import (
+    create_bot,
+    create_bot_dispatcher,
+    init_bot_dependencies,
+)
+
+logger = get_logger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifespan для управления жизненным циклом приложения."""
+    bot_task = None
+    bot = create_bot()
+
+    if bot:
+        # Инициализируем зависимости бота
+        database = Database(settings.postgres_url)
+        telegram_repo = TelegramRepository()
+        init_bot_dependencies(database, telegram_repo)
+
+        dp = create_bot_dispatcher()
+        bot_task = asyncio.create_task(dp.start_polling(bot))
+        logger.info("Telegram Bot polling started")
+
     yield
+
+    if bot_task:
+        bot_task.cancel()
+        try:
+            await bot_task
+        except asyncio.CancelledError:
+            pass
+        if bot:
+            await bot.session.close()
+        logger.info("Telegram Bot stopped")
+
     await app.state.dishka_container.close()
 
 

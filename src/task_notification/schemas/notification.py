@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import Enum
-from typing import Optional
+from typing import List, Optional
 
 from pydantic import BaseModel, ConfigDict
 
@@ -79,6 +79,7 @@ class TaskNotificationMessage(BaseModel):
     task_title: str
     task_description: Optional[str] = None
     assignee: Optional[str] = None
+    assignees: List[str] = []
     status: str
     priority: str
     created_by: str
